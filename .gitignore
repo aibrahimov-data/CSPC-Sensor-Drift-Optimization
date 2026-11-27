@@ -222,12 +222,11 @@ __marimo__/
 # Streamlit
 .streamlit/secrets.toml
 
-# Raw and generated datasets
-# /data/raw/**/*.dat
-# /data/raw/*.zip
-# data/raw/**/*.dat
-# data/raw/*.zip
-# data/processed/*.csv
+# Raw datasets
+data/raw/**/*.dat
+data/raw/*.zip
+
+# Processed datasets are tracked
 
 # Conda environments
 .conda/
