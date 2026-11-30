@@ -53,9 +53,11 @@ evaluation:
 
 models:
   knn:
+    selected_k: 21
     k_values: [1, 3, 5, 7, 9, 11, 15, 21, 31, 41]
     weights: uniform
     selection_metric: balanced_accuracy
 
   decision_tree:
+    selected_depth: 2
     max_depth_values: [2, 3, 5, 8, null]
