@@ -141,6 +141,15 @@ Implementation requirements:
 
 Both main classifiers must use identical dataset splits and evaluation metrics.
 
+**Decision Tree depth selection:**
+
+- Candidate depths, in order: 2, 3, 5, 8, None, as listed in config.yaml.
+- Each candidate uses entropy and random seed 42, is fitted on batches 1-3 with all 128 sensor features, and is scored on batches 4-5.
+- Select the highest validation Balanced Accuracy. On ties, retain the first candidate in the stated order.
+- Selected depth: 2; all five candidates obtained validation Balanced Accuracy 0.972826.
+- After selection, refit the source model on batches 1-5.
+- Future-test results must not be used to revise this source-validation choice.
+
 #### 4.4. Descriptive PCA
 
 PCA is used only as a descriptive visualisation and is not used for model selection or sensor selection.
