@@ -69,7 +69,29 @@ def prepare_test_sets(future, config):
     return test_sets, membership
 
 
-def fit_models(source, config):
+def fit_models(source, config, feature_cols=None):
+    if feature_cols is None:
+        feature_cols = FEATURES
+
+    feature_cols = list(feature_cols)
+
+    if not feature_cols or len(feature_cols) != len(set(feature_cols)):
+        raise ValueError(
+            "Choose a nonempty list of unique features."
+        )
+
+    if not set(feature_cols).issubset(FEATURES):
+        raise ValueError(
+            "Only sensor features can be used for training."
+        )
+
+    required = set(feature_cols) | {"gas_id"}
+
+    if not required.issubset(source.columns):
+        raise ValueError(
+            "Training data is missing required columns."
+        )
+
     depth = config["models"]["decision_tree"]["selected_depth"]
     k = config["models"]["knn"]["selected_k"]
     seed = config["project"]["random_seed"]
@@ -82,7 +104,7 @@ def fit_models(source, config):
 
     for model in models.values():
         model.fit(
-            source[FEATURES],
+            source[feature_cols],
             source["gas_id"]
         )
 
@@ -222,4 +244,5 @@ def main():
     print("\nSaved the batch scores, split membership and figure.")
 
 
-main()
+if __name__ == "__main__":
+    main()

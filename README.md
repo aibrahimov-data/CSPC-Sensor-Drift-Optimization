@@ -64,3 +64,28 @@ Run from the repository root: `python -m src.selection`
   `results/tables/selected_sensors.csv` (one row per subset, `features`
   separated by `;`), `results/figures/sensor_importance_vs_stability.png`,
   `docs/selection_fact_sheet.md`.
+
+
+### Decision Tree and evaluation
+
+Run these commands from the repository root:
+
+- python -m src.decision_tree
+- python -m src.validation_report
+- python -m src.future_report
+- python -m pytest -q
+
+Decision Tree depth 2 and KNN k=21 were selected using source validation.
+
+The future report fits on batches 1-5 using all 16 sensors and no
+recalibration. It evaluates full batches 6, 8 and 9, and locked
+holdouts from batches 7 and 10.
+
+Outputs:
+
+- results/tables/future_batch_performance.csv
+- results/tables/future_split_membership.csv
+- results/figures/future_batch_accuracy.png
+
+See [Ismayil's integration guide](docs/ismayil_handoff.md) for reusable
+functions, sensor-subset inputs and remaining team integration.
