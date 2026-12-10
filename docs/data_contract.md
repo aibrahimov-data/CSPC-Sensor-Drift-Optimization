@@ -402,4 +402,11 @@ The data preparation stage is complete when:
 
 The current parser has produced the expected dataset shape and class counts.
 
-Additional automated parser tests and final pipeline reproducibility checks remain part of the project.
+Automated parser and data-validation tests are provided in tests/test_parse.py.
+
+They check feature mapping, invalid records, sample IDs, audit behavior,
+real-data counts and agreement between raw parsing and saved CSV files.
+
+Run them with: python -m pytest tests/test_parse.py -v
+
+Full Snakemake pipeline reproducibility checks remain part of the project.

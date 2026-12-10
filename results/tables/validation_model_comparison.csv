@@ -1,0 +1,4 @@
+model,split,n_samples,accuracy,balanced_accuracy,precision_macro,recall_macro,macro_f1,recall_ethanol,recall_ethylene
+decision_tree,validation,175,0.9714285714285714,0.9728260869565217,0.9715909090909092,0.9728260869565217,0.9714136365121369,0.9456521739130435,1.0
+knn,validation,175,1.0,1.0,1.0,1.0,1.0,1.0,1.0
+dummy,validation,175,0.4742857142857143,0.5,0.23714285714285716,0.5,0.32170542635658916,0.0,1.0
