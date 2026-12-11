@@ -1,19 +1,18 @@
 name: cspc-sensor-drift
-
 channels:
   - conda-forge
   - bioconda
   - nodefaults    # I noticed a channel problem and used GPT to solve
 
 dependencies:
-  - python=3.11
-  - numpy
-  - pandas
-  - scipy
-  - scikit-learn
-  - matplotlib
-  - seaborn
-  - pyyaml
-  - pytest
-  - snakemake
-  - jupyterlab
+  - python=3.11.18
+  - numpy=2.4.6
+  - pandas=3.1.1
+  - scipy=1.17.1
+  - scikit-learn=1.9.1
+  - matplotlib=3.11.2
+  - seaborn=0.13.2
+  - pyyaml=6.0.3
+  - pytest=9.2.0
+  - snakemake=9.24.0
+  - jupyterlab=4.6.6
