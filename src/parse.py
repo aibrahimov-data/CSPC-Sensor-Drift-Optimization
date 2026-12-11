@@ -6,14 +6,14 @@ import numpy as np
 def parse_line(line: str) -> dict:  
     """Convert one UCI measurement into a Python dictionary."""
 
-    parts = line.strip().split()  # metni ayri ayri elementlere cevirir
+    parts = line.strip().split()  # split the text into elements
 
-    if len(parts) != 129:  # Element sayi duz gelmese error versin
+    if len(parts) != 129:  # gives error if element number is incorrect
         raise ValueError(
             f"Expected 129 fields, received {len(parts)}"
         )
 
-    header = parts[0].split(";")   # Birinci elementler
+    header = parts[0].split(";")   # first elements
 
     if len(header) != 2:
         raise ValueError("Invalid gas/concentration header")
@@ -24,7 +24,7 @@ def parse_line(line: str) -> dict:
     if gas_id not in range(1, 7):
         raise ValueError(f"Invalid gas ID: {gas_id}")
 
-    if not math.isfinite(concentration) or concentration <= 0:  # Eger qiymet sonsuzdursa ve ya conc 0dan kicikdirse error versin
+    if not math.isfinite(concentration) or concentration <= 0:  # if the value is infinite or conc <= 0 gives an error
         raise ValueError("Invalid concentration")
 
     features = {}
@@ -176,8 +176,8 @@ def create_binary_dataset(df: pd.DataFrame) -> pd.DataFrame:
     binary_df = binary_df.reset_index(drop=True)
 
     expected_counts = {
-        1: 2565,  # Ethanol
-        2: 2926,  # Ethylene
+        1: 2565,  # ethanol
+        2: 2926,  # ethylene
     }
 
     actual_counts = binary_df["gas_id"].value_counts().to_dict()
@@ -235,23 +235,23 @@ if __name__ == "__main__":
 
     output_folder.mkdir(parents=True, exist_ok=True)
 
-    # 1. Load all six gases
+    # load all six gases
     full_df = load_all_batches(raw_folder)
 
-    # 2. Select ethanol and ethylene
+    # select ethanol and ethylene
     binary_df = create_binary_dataset(full_df)
 
-    # 3. Check dataset integrity
+    # check dataset integrity
     assert len(full_df) == 13910
     assert len(binary_df) == 5491
     assert len(binary_df.columns) == 132
     assert binary_df["sample_id"].is_unique
     assert not binary_df.isna().any().any()
 
-    # 4. Create data quality report
+    # create data quality report
     audit_df = create_data_audit(full_df)
 
-    # 5. Save datasets
+    # save datasets
     full_df.to_csv(
         output_folder / "all_measurements.csv",
         index=False
