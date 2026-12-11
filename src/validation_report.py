@@ -14,13 +14,9 @@ from src.split import make_temporal_splits
 def main():
     root = Path(__file__).resolve().parents[1]
 
-    config = yaml.safe_load(
-        (root / "config.yaml").read_text(encoding="utf-8")
-    )
+    config = yaml.safe_load((root / "config.yaml").read_text(encoding="utf-8"))
 
-    df = pd.read_csv(
-        root / "data/processed/ethanol_ethylene.csv"
-    )
+    df = pd.read_csv(root / "data/processed/ethanol_ethylene.csv")
 
     parts = make_temporal_splits(df, config)
 
@@ -89,11 +85,7 @@ def main():
         f"selected KNN k: {best_k}"
     )
     print(report.to_string(index=False))
-    print(f"\nSaved: {path}")
-    print(
-        "These are source-validation results, "
-        "not future-test results."
-    )
+    print(f"\nSaved: {path}\nThese are source-validation results, not future-test results.")
 
 
 if __name__ == "__main__":

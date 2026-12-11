@@ -1,10 +1,10 @@
-from pathlib import Path   # for finding the dataset files
+from pathlib import Path
 import math
 import pandas as pd
 import numpy as np
 
 def parse_line(line: str) -> dict:  
-    """convert one UCI measurement into a python dictionary."""
+    """convert a UCI measurement into a python dictionary."""
 
     parts = line.strip().split()  # split the text into elements
 
@@ -13,7 +13,7 @@ def parse_line(line: str) -> dict:
             f"Expected 129 fields, received {len(parts)}"
         )
 
-    header = parts[0].split(";")   # first elements
+    header = parts[0].split(";")
 
     if len(header) != 2:
         raise ValueError("Invalid gas/concentration header")
@@ -24,20 +24,20 @@ def parse_line(line: str) -> dict:
     if gas_id not in range(1, 7):
         raise ValueError(f"Invalid gas ID: {gas_id}")
 
-    if not math.isfinite(concentration) or concentration <= 0:  # if the value is infinite or conc <= 0 gives an error
+    if not math.isfinite(concentration) or concentration <= 0:
         raise ValueError("Invalid concentration")
 
     features = {}
 
     for item in parts[1:]:
 
-        index_text, separator, value_text = item.partition(":")
+        index_str, separator, value_str = item.partition(":")
 
         if separator != ":":  
             raise ValueError(f"Invalid feature: {item}")
 
-        index = int(index_text)
-        value = float(value_text)
+        index = int(index_str)
+        value = float(value_str)
 
         if not 1 <= index <= 128:
             raise ValueError(f"Invalid feature index: {index}")
@@ -67,7 +67,7 @@ def parse_line(line: str) -> dict:
     return row
 
 def parse_batch(batch_path: Path, batch_id: int) -> pd.DataFrame:
-    """read all measurements from one batch file."""
+    """reads all measurements from a batch file"""
 
     rows = []
 
@@ -116,7 +116,7 @@ def parse_batch(batch_path: Path, batch_id: int) -> pd.DataFrame:
     return df
 
 def load_all_batches(raw_folder: Path) -> pd.DataFrame:
-    """Load and combine all 10 UCI batch files."""
+    """loads and combines 10 UCI batch files"""
 
     all_batches = []
 
@@ -167,7 +167,7 @@ def load_all_batches(raw_folder: Path) -> pd.DataFrame:
     return combined_df
 
 def create_binary_dataset(df: pd.DataFrame) -> pd.DataFrame:
-    """Select ethanol and ethylene measurements."""
+    """selects ethanol and ethylene measurements between all gasses"""
 
     binary_df = df[
         df["gas_id"].isin([1, 2])
@@ -198,7 +198,7 @@ def create_binary_dataset(df: pd.DataFrame) -> pd.DataFrame:
     return binary_df
 
 def create_data_audit(df: pd.DataFrame) -> pd.DataFrame:
-    """Create a data quality summary for each batch."""
+    """creates data quality summary for each batch"""
 
     numeric_columns = [
         "concentration_ppmv"
