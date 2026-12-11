@@ -1,10 +1,10 @@
-from pathlib import Path   # Dataset fayllarini tapmaq ucun
-import math  # Yanlis v sonsuz reqemleri yoxlamaq
-import pandas as pd #datani cedvele cevirir
+from pathlib import Path   # for finding the dataset files
+import math
+import pandas as pd
 import numpy as np
 
 def parse_line(line: str) -> dict:  
-    """Convert one UCI measurement into a Python dictionary."""
+    """convert one UCI measurement into a python dictionary."""
 
     parts = line.strip().split()  # split the text into elements
 
@@ -67,7 +67,7 @@ def parse_line(line: str) -> dict:
     return row
 
 def parse_batch(batch_path: Path, batch_id: int) -> pd.DataFrame:
-    """Read all measurements from one batch file."""
+    """read all measurements from one batch file."""
 
     rows = []
 

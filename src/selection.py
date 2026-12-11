@@ -1,7 +1,7 @@
-"""Sensor selection strategies.
+"""sensor selection strategies.
 
-Every ranking uses source batches 1-5 only (training 1-3, validation 4-5).
-Batches 6-10 are never used.
+every ranking uses source batches 1-5 only (training 1-3, validation 4-5),
+batches 6-10 are never used.
 
 Strategies:
 
@@ -11,7 +11,7 @@ Strategies:
 * stability  - sensors with the smallest source-period shift (see drift.py)
 * hybrid     - mean of the importance rank and the stability rank (50% / 50%)
 
-For every selected sensor all eight of its features are kept.
+for every selected sensor all eight of its features are kept.
 """
 
 from pathlib import Path

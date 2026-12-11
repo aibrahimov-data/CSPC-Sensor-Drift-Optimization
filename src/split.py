@@ -6,7 +6,7 @@ from sklearn.model_selection import train_test_split
 
 
 def make_temporal_splits(df: pd.DataFrame, config: dict) -> dict:
-    """Separate early source batches from unseen future batches."""
+    """separate early source batches from unseen future batches"""
 
     if "batch_id" not in df.columns:
         raise ValueError("Missing required column: batch_id")
@@ -21,7 +21,7 @@ def make_temporal_splits(df: pd.DataFrame, config: dict) -> dict:
     source_batches = set(settings["source_batches"])
     future_batches = set(settings["test_batches"])
 
-    # Prevent overlapping batch assignments.
+    # prevent overlapping batch assignments
     if train_batches & val_batches:
         raise ValueError("Training and validation batches overlap")
 
@@ -59,7 +59,7 @@ def make_recalibration_split(
     target_batch: int,
     config: dict,
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """Create calibration candidates and a locked test set."""
+    """create calibration candidates and a locked test set"""
 
     if not {"batch_id", "gas_id"}.issubset(future_test.columns):
         raise ValueError("Required columns: batch_id and gas_id")
@@ -100,7 +100,7 @@ if __name__ == "__main__":
     if not isinstance(config, dict):
         raise ValueError("config.yaml is empty or invalid")
 
-    # Small artificial dataset for testing.
+    # small artificial dataset for testing
     demo = pd.DataFrame([
         {"batch_id": batch, "gas_id": gas}
         for batch in range(1, 11)

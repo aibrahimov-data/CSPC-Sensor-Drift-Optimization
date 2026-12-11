@@ -1,13 +1,13 @@
-"""One table with all sensor-level scores, the Figaro model and the subsets.
+"""table with all sensor-level scores, the figaro model and the subsets
 
 It only combines the tables created by `src/selection.py`
 (`sensor_rankings.csv`, `selected_sensors.csv`) and adds the sensor model, so
-all scores have a single source.
+all scores have a single source
 
-Sensor models: the dataset creators give the order of the sensors in the data
+sensor models - the dataset creators give the order of the sensors in the data
 (channels CH0-CH15) as TGS2602, TGS2602, TGS2600, TGS2600, TGS2610, TGS2610,
 TGS2620, TGS2620, followed by the same eight again (Fonollosa, Rodriguez-Lujan
-and Huerta, Data in Brief 3, 2015, 85-89). Channel CH0 is taken as sensor 1.
+and Huerta, Data in Brief 3, 2015, 85-89). channel CH0 is taken as sensor 1
 """
 
 from pathlib import Path

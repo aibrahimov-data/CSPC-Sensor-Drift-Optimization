@@ -14,14 +14,14 @@ from src.knn import TARGET
 
 GAS_NAMES = {1: "Ethanol", 2: "Ethylene"}
 
-# Concentration ranges (ppmv) stated in the team plan for each gas.
+# concentration ranges (ppmv) stated in the team plan for each gas
 STATED_RANGES = {1: (10, 600), 2: (10, 300)}
 
 
 def concentration_summary(df: pd.DataFrame, common_range, reference_batches):
-    """One row per gas and batch.
+    """one row per gas and batch
 
-    Besides counts and ppmv statistics, the table shows how many concentration
+    besides counts and ppmv statistics, the table shows how many concentration
     levels of a batch also occur in the reference batches for the same gas.
     This tells whether a temporal comparison at the same gas and the same
     concentration is possible.
