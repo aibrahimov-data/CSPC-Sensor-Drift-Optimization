@@ -238,3 +238,6 @@ __pycache__/
 
 # scratch files
 scratch_knn.py.snakemake/
+
+# snakefile outputs
+.snakemake/
