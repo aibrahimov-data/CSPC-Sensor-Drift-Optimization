@@ -1,4 +1,4 @@
-"""Descriptive concentration summary per gas and batch.
+"""Concentration summary for gas and batches
 
 Creates one table with the number of measurements, ppmv statistics, flags for
 suspicious values and the overlap of concentration levels with the reference
