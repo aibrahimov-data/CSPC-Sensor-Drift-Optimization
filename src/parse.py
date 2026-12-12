@@ -1,276 +1,179 @@
+"""
+Lab: UCI gas sensor array parser
+Read the 10 UCI batch files, keep ethanol and ethylene, and save the data and an audit table.
+Run: python parse.py
+"""
+
 from pathlib import Path
 import math
 import pandas as pd
 import numpy as np
 
-def parse_line(line: str) -> dict:  
-    """convert a UCI measurement into a python dictionary."""
 
-    parts = line.strip().split()  # split the text into elements
+# ---------- setup ----------
+project_root = Path(__file__).resolve().parents[1]
 
-    if len(parts) != 129:  # gives error if element number is incorrect
-        raise ValueError(
-            f"Expected 129 fields, received {len(parts)}"
-        )
+raw_folder = project_root / "data" / "raw" / "uci270"
+output_folder = project_root / "data" / "processed"
+output_folder.mkdir(parents=True, exist_ok=True)
 
-    header = parts[0].split(";")
+featureColumns = ["f" + str(i).zfill(3) for i in range(1, 129)]
 
-    if len(header) != 2:
-        raise ValueError("Invalid gas/concentration header")
 
-    gas_id = int(header[0])
-    concentration = float(header[1])
+# ---------- 1: read all batches ----------
+allBatches = []
 
-    if gas_id not in range(1, 7):
-        raise ValueError(f"Invalid gas ID: {gas_id}")
+for batch_id in range(1, 11):
+    filename = "batch" + str(batch_id) + ".dat"
 
-    if not math.isfinite(concentration) or concentration <= 0:
-        raise ValueError("Invalid concentration")
+    batch_files = list(raw_folder.rglob(filename))
+    if len(batch_files) != 1:
+        raise FileNotFoundError("Expected exactly one " + filename + ", found " + str(len(batch_files)))
 
-    features = {}
+    batch_path = batch_files[0]
 
-    for item in parts[1:]:
-
-        index_str, separator, value_str = item.partition(":")
-
-        if separator != ":":  
-            raise ValueError(f"Invalid feature: {item}")
-
-        index = int(index_str)
-        value = float(value_str)
-
-        if not 1 <= index <= 128:
-            raise ValueError(f"Invalid feature index: {index}")
-
-        if not math.isfinite(value):
-            raise ValueError(f"Non-finite feature value: {item}")
-
-        feature_name = f"f{index:03d}"
-
-        if feature_name in features:
-            raise ValueError(f"Duplicate feature: {feature_name}")
-
-        features[feature_name] = value
-
-    if len(features) != 128:
-        raise ValueError("Missing sensor features")
-
-    row = {
-        "gas_id": gas_id,
-        "concentration_ppmv": concentration,
-    }
-
-    for i in range(1, 129):
-        feature_name = f"f{i:03d}"
-        row[feature_name] = features[feature_name]
-
-    return row
-
-def parse_batch(batch_path: Path, batch_id: int) -> pd.DataFrame:
-    """reads all measurements from a batch file"""
+    print("Reading " + filename + "...")
 
     rows = []
 
     with open(batch_path, "r", encoding="utf-8") as file:
-
         for line_number, line in enumerate(file, start=1):
-
             if not line.strip():
                 continue
 
-            try:
-                row = parse_line(line)
+            # (1) split the line, 1 header + 128 features
+            parts = line.strip().split()
 
-            except ValueError as error:
-                raise ValueError(
-                    f"Error in {batch_path.name}, "
-                    f"line {line_number}: {error}"
-                ) from error
+            if len(parts) != 129:
+                raise ValueError("Error in " + batch_path.name + ", line " + str(line_number) + ": Expected 129 fields, received " + str(len(parts)))
+
+            header = parts[0].split(";")
+
+            if len(header) != 2:
+                raise ValueError("Error in " + batch_path.name + ", line " + str(line_number) + ": Invalid gas/concentration header")
+
+            gas_id = int(header[0])
+            concentration = float(header[1])
+
+            if gas_id not in range(1, 7):
+                raise ValueError("Error in " + batch_path.name + ", line " + str(line_number) + ": Invalid gas ID: " + str(gas_id))
+            if not math.isfinite(concentration) or concentration <= 0:
+                raise ValueError("Error in " + batch_path.name + ", line " + str(line_number) + ": Invalid concentration")
+
+            # (2) features
+            features = {}
+
+            for item in parts[1:]:
+                index_str, separator, value_str = item.partition(":")
+
+                if separator != ":":
+                    raise ValueError("Error in " + batch_path.name + ", line " + str(line_number) + ": Invalid feature: " + item)
+
+                index = int(index_str)
+                value = float(value_str)
+
+                if not 1 <= index <= 128:
+                    raise ValueError("Error in " + batch_path.name + ", line " + str(line_number) + ": Invalid feature index: " + str(index))
+                if not math.isfinite(value):
+                    raise ValueError("Error in " + batch_path.name + ", line " + str(line_number) + ": Non-finite feature value: " + item)
+
+                feature_name = "f" + str(index).zfill(3)
+
+                if feature_name in features:
+                    raise ValueError("Error in " + batch_path.name + ", line " + str(line_number) + ": Duplicate feature: " + feature_name)
+
+                features[feature_name] = value
+
+            if len(features) != 128:
+                raise ValueError("Error in " + batch_path.name + ", line " + str(line_number) + ": Missing sensor features")
+
+            row = {"gas_id": gas_id, "concentration_ppmv": concentration}
+
+            for i in range(1, 129):
+                feature_name = "f" + str(i).zfill(3)
+                row[feature_name] = features[feature_name]
 
             row["batch_id"] = batch_id
-
-            row["sample_id"] = (
-                f"b{batch_id:02d}_{line_number:05d}"
-            )
+            row["sample_id"] = "b" + str(batch_id).zfill(2) + "_" + str(line_number).zfill(5)
 
             rows.append(row)
 
     if not rows:
-        raise ValueError(f"Empty batch file: {batch_path}")
+        raise ValueError("Empty batch file: " + str(batch_path))
 
-    df = pd.DataFrame(rows)
+    batch_df = pd.DataFrame(rows)
+    column_order = ["sample_id", "batch_id", "gas_id", "concentration_ppmv"] + featureColumns
+    batch_df = batch_df[column_order]
 
-    feature_columns = [
-        f"f{i:03d}" for i in range(1, 129)
-    ]
+    print("  Observations:", len(batch_df))
 
-    column_order = [
-        "sample_id",
-        "batch_id",
-        "gas_id",
-        "concentration_ppmv",
-    ] + feature_columns
+    allBatches.append(batch_df)
 
-    df = df[column_order]
+full_df = pd.concat(allBatches, ignore_index=True)
 
-    return df
+if not full_df["sample_id"].is_unique:
+    raise ValueError("Duplicate sample IDs found")
 
-def load_all_batches(raw_folder: Path) -> pd.DataFrame:
-    """loads and combines 10 UCI batch files"""
+print("\n===== DATASET SUMMARY =====\n"
+      "Total observations:", len(full_df), "\n"
+      "Total columns:", len(full_df.columns), "\n"
+      "Total batches:", full_df["batch_id"].nunique(), "\n"
+      "\nGas distribution:\n" + str(full_df["gas_id"].value_counts().sort_index()))
 
-    all_batches = []
 
-    for batch_id in range(1, 11):
+# ---------- 2: ethanol and ethylene only ----------
+binary_df = full_df[full_df["gas_id"].isin([1, 2])].copy()
+binary_df = binary_df.reset_index(drop=True)
 
-        filename = f"batch{batch_id}.dat"
+expected_counts = {1: 2565,   # ethanol
+                   2: 2926}   # ethylene
+actual_counts = binary_df["gas_id"].value_counts().to_dict()
 
-        batch_files = list(raw_folder.rglob(filename))
+if actual_counts != expected_counts:
+    raise ValueError("Unexpected gas counts: " + str(actual_counts))
+if not binary_df["sample_id"].is_unique:
+    raise ValueError("Duplicate sample IDs detected")
 
-        if len(batch_files) != 1:
-            raise FileNotFoundError(
-                f"Expected exactly one {filename}, "
-                f"found {len(batch_files)}"
-            )
+print("\n===== BINARY DATASET =====\n"
+      "Ethanol:", actual_counts[1], "\n"
+      "Ethylene:", actual_counts[2], "\n"
+      "Total:", len(binary_df))
 
-        batch_path = batch_files[0]
+# check dataset integrity
+assert len(full_df) == 13910
+assert len(binary_df) == 5491
+assert len(binary_df.columns) == 132
+assert binary_df["sample_id"].is_unique
+assert not binary_df.isna().any().any()
 
-        print(f"Reading {filename}...")
 
-        batch_df = parse_batch(
-            batch_path,
-            batch_id
-        )
+# ---------- 3: data audit ----------
+numeric_columns = ["concentration_ppmv"] + featureColumns
+records = []
 
-        print(f"  Observations: {len(batch_df)}")
+for batch_id, group in full_df.groupby("batch_id"):
+    numeric_data = group[numeric_columns].to_numpy(dtype=float)
 
-        all_batches.append(batch_df)
+    record = {"batch_id": batch_id,
+              "total_samples": len(group),
+              "ethanol_samples": (group["gas_id"] == 1).sum(),
+              "ethylene_samples": (group["gas_id"] == 2).sum(),
+              "missing_values": group.isna().sum().sum(),
+              "invalid_values": (~np.isfinite(numeric_data)).sum(),
+              "duplicate_rows": group.drop(columns=["sample_id"]).duplicated().sum()}
 
-    combined_df = pd.concat(
-        all_batches,
-        ignore_index=True
-    )
+    records.append(record)
 
-    if not combined_df["sample_id"].is_unique:
-        raise ValueError("Duplicate sample IDs found")
+audit_df = pd.DataFrame(records)
 
-    print("\n===== DATASET SUMMARY =====")
 
-    print("Total observations:", len(combined_df))
+# ---------- 4: save ----------
+full_df.to_csv(output_folder / "all_measurements.csv", index=False)
+binary_df.to_csv(output_folder / "ethanol_ethylene.csv", index=False)
+audit_df.to_csv(output_folder / "data_audit.csv", index=False)
 
-    print("Total columns:", len(combined_df.columns))
-
-    print("Total batches:", combined_df["batch_id"].nunique())
-
-    print("\nGas distribution:")
-    print(combined_df["gas_id"].value_counts().sort_index())
-
-    return combined_df
-
-def create_binary_dataset(df: pd.DataFrame) -> pd.DataFrame:
-    """selects ethanol and ethylene measurements between all gasses"""
-
-    binary_df = df[
-        df["gas_id"].isin([1, 2])
-    ].copy()
-
-    binary_df = binary_df.reset_index(drop=True)
-
-    expected_counts = {
-        1: 2565,  # ethanol
-        2: 2926,  # ethylene
-    }
-
-    actual_counts = binary_df["gas_id"].value_counts().to_dict()
-
-    if actual_counts != expected_counts:
-        raise ValueError(
-            f"Unexpected gas counts: {actual_counts}"
-        )
-
-    if not binary_df["sample_id"].is_unique:
-        raise ValueError("Duplicate sample IDs detected")
-
-    print("\n===== BINARY DATASET =====")
-    print("Ethanol:", actual_counts[1])
-    print("Ethylene:", actual_counts[2])
-    print("Total:", len(binary_df))
-
-    return binary_df
-
-def create_data_audit(df: pd.DataFrame) -> pd.DataFrame:
-    """creates data quality summary for each batch"""
-
-    numeric_columns = [
-        "concentration_ppmv"
-    ] + [f"f{i:03d}" for i in range(1, 129)]
-
-    records = []
-
-    for batch_id, group in df.groupby("batch_id"):
-
-        numeric_data = group[numeric_columns].to_numpy(dtype=float)
-
-        record = {
-            "batch_id": batch_id,
-            "total_samples": len(group),
-            "ethanol_samples": (group["gas_id"] == 1).sum(),
-            "ethylene_samples": (group["gas_id"] == 2).sum(),
-            "missing_values": group.isna().sum().sum(),
-            "invalid_values": (~np.isfinite(numeric_data)).sum(),
-            "duplicate_rows": group.drop(
-                columns=["sample_id"]
-            ).duplicated().sum(),
-        }
-
-        records.append(record)
-
-    return pd.DataFrame(records)
-
-if __name__ == "__main__":
-
-    project_root = Path(__file__).resolve().parents[1]
-
-    raw_folder = project_root / "data" / "raw" / "uci270"
-    output_folder = project_root / "data" / "processed"
-
-    output_folder.mkdir(parents=True, exist_ok=True)
-
-    # load all six gases
-    full_df = load_all_batches(raw_folder)
-
-    # select ethanol and ethylene
-    binary_df = create_binary_dataset(full_df)
-
-    # check dataset integrity
-    assert len(full_df) == 13910
-    assert len(binary_df) == 5491
-    assert len(binary_df.columns) == 132
-    assert binary_df["sample_id"].is_unique
-    assert not binary_df.isna().any().any()
-
-    # create data quality report
-    audit_df = create_data_audit(full_df)
-
-    # save datasets
-    full_df.to_csv(
-        output_folder / "all_measurements.csv",
-        index=False
-    )
-
-    binary_df.to_csv(
-        output_folder / "ethanol_ethylene.csv",
-        index=False
-    )
-
-    audit_df.to_csv(
-        output_folder / "data_audit.csv",
-        index=False
-    )
-
-    print("\n===== FILES SAVED =====")
-
-    print("all_measurements.csv")
-    print("ethanol_ethylene.csv")
-    print("data_audit.csv")
-
-    print("\nParser completed successfully!")
+print("\n===== FILES SAVED =====\n"
+      "all_measurements.csv\n"
+      "ethanol_ethylene.csv\n"
+      "data_audit.csv\n"
+      "\nParser completed successfully!")

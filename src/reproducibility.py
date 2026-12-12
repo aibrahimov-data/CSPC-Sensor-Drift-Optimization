@@ -1,13 +1,6 @@
-"""Clean-rebuild check.
-
-1. Copy the current tables and figures to a temporary folder.
-2. Delete the generated tables and figures.
-3. Rebuild them with snakemake.
-4. Compare the old and the new files.
-
-The check passes when every CSV has the same columns, row order and
-values, and every PNG has the same pixels.
-
+"""
+Lab: Clean-rebuild check
+Copy the results, delete them, rebuild with snakemake and compare old and new files.
 Run: python -m src.reproducibility
 """
 
@@ -17,153 +10,116 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
-
 import pandas as pd
 
-TABLES = Path("results/tables")
-FIGURES = Path("results/figures")
+
+# ---------- setup ----------
+tables = Path("results/tables")
+figures = Path("results/figures")
+
+if not tables.exists() or not figures.exists():
+    raise SystemExit("Run the pipeline once before this check.")
+
+backup = Path(tempfile.mkdtemp(prefix="cspc_results_"))
 
 
-def compare_tables(old_dir, new_dir):
-    """Compare CSV files. Return a list of problem messages."""
-    old_dir = Path(old_dir)
-    new_dir = Path(new_dir)
+# ---------- 1: copy old results ----------
+for folder in (tables, figures):
+    target = backup / folder.name
+    target.mkdir(parents=True, exist_ok=True)
 
-    problems = []
+    for file in folder.iterdir():
+        if file.suffix in {".csv", ".png"}:
+            shutil.copy2(file, target / file.name)
 
-    old_files = sorted(old_dir.glob("*.csv"))
+print("Old results copied to", backup)
 
-    if not old_files:
-        return ["No old tables to compare."]
 
-    for old in old_files:
-        new = new_dir / old.name
+# ---------- 2: delete results ----------
+for folder in (tables, figures):
+    for file in folder.iterdir():
+        if file.suffix in {".csv", ".png"}:
+            file.unlink()
+
+print("Old tables and figures deleted.")
+
+
+# ---------- 3: rebuild ----------
+print("Rebuilding with snakemake --cores 1 ...")
+subprocess.run([sys.executable, "-m", "snakemake", "--cores", "1"], check=True)
+
+
+# ---------- 4: compare ----------
+problems = []
+
+#   (1) tables:
+oldDir = backup / tables.name
+newDir = tables
+
+oldFiles = sorted(oldDir.glob("*.csv"))
+
+if not oldFiles:
+    problems.append("No old tables to compare.")
+else:
+    for old in oldFiles:
+        new = newDir / old.name
 
         if not new.exists():
-            problems.append(f"{old.name}: missing after rebuild.")
+            problems.append(old.name + ": missing after rebuild.")
             continue
 
         try:
-            old_table = pd.read_csv(old)
-            new_table = pd.read_csv(new)
+            oldTable = pd.read_csv(old)
+            newTable = pd.read_csv(new)
         except pd.errors.EmptyDataError:
-            problems.append(f"{old.name}: empty or unreadable file.")
+            problems.append(old.name + ": empty or unreadable file.")
             continue
 
         try:
-            pd.testing.assert_frame_equal(
-                old_table,
-                new_table,
-                check_exact=True,
-            )
+            pd.testing.assert_frame_equal(oldTable, newTable, check_exact=True)
         except AssertionError as error:
             first = str(error).strip().splitlines()[0]
-            problems.append(f"{old.name}: {first}")
+            problems.append(old.name + ": " + first)
 
-    new_names = {p.name for p in new_dir.glob("*.csv")}
-    old_names = {p.name for p in old_files}
+    newNames = {p.name for p in newDir.glob("*.csv")}
+    oldNames = {p.name for p in oldFiles}
 
-    for extra in sorted(new_names - old_names):
-        problems.append(f"{extra}: new file, not in the old results.")
+    for extra in sorted(newNames - oldNames):
+        problems.append(extra + ": new file, not in the old results.")
 
-    return problems
+#   (2) figures:
+oldDir = backup / figures.name
+newDir = figures
 
+oldFiles = sorted(oldDir.glob("*.png"))
 
-def compare_figures(old_dir, new_dir):
-    """Compare PNG files byte for byte."""
-    old_dir = Path(old_dir)
-    new_dir = Path(new_dir)
-
-    problems = []
-
-    old_files = sorted(old_dir.glob("*.png"))
-
-    if not old_files:
-        return ["No old figures to compare."]
-
-    for old in old_files:
-        new = new_dir / old.name
+if not oldFiles:
+    problems.append("No old figures to compare.")
+else:
+    for old in oldFiles:
+        new = newDir / old.name
 
         if not new.exists():
-            problems.append(f"{old.name}: missing after rebuild.")
+            problems.append(old.name + ": missing after rebuild.")
             continue
 
         if not filecmp.cmp(old, new, shallow=False):
-            problems.append(
-                f"{old.name}: pixels or file bytes differ."
-            )
+            problems.append(old.name + ": pixels or file bytes differ.")
 
-    new_names = {p.name for p in new_dir.glob("*.png")}
-    old_names = {p.name for p in old_files}
+    newNames = {p.name for p in newDir.glob("*.png")}
+    oldNames = {p.name for p in oldFiles}
 
-    for extra in sorted(new_names - old_names):
-        problems.append(f"{extra}: new file, not in the old results.")
-
-    return problems
+    for extra in sorted(newNames - oldNames):
+        problems.append(extra + ": new file, not in the old results.")
 
 
-def copy_results(backup):
-    """Copy tables and figures into the backup folder."""
-    backup = Path(backup)
+# ---------- 5: result ----------
+if problems:
+    print("\nThe rebuilt results are NOT the same:")
+    for problem in problems:
+        print("  " + problem)
+    print("\nOld files are kept in", backup)
+    raise SystemExit(1)
 
-    for folder in (TABLES, FIGURES):
-        target = backup / folder.name
-        target.mkdir(parents=True, exist_ok=True)
-
-        for file in folder.iterdir():
-            if file.suffix in {".csv", ".png"}:
-                shutil.copy2(file, target / file.name)
-
-
-def delete_results():
-    """Delete the generated tables and figures."""
-    for folder in (TABLES, FIGURES):
-        for file in folder.iterdir():
-            if file.suffix in {".csv", ".png"}:
-                file.unlink()
-
-
-def rebuild():
-    """Run the whole pipeline with snakemake."""
-    print("Rebuilding with snakemake --cores 1 ...")
-
-    subprocess.run(
-        [sys.executable, "-m", "snakemake", "--cores", "1"],
-        check=True,
-    )
-
-
-def main():
-    if not TABLES.exists() or not FIGURES.exists():
-        raise SystemExit(
-            "Run the pipeline once before this check."
-        )
-
-    backup = Path(tempfile.mkdtemp(prefix="cspc_results_"))
-
-    copy_results(backup)
-    print(f"Old results copied to {backup}")
-
-    delete_results()
-    print("Old tables and figures deleted.")
-
-    rebuild()
-
-    problems = (
-        compare_tables(backup / TABLES.name, TABLES)
-        + compare_figures(backup / FIGURES.name, FIGURES)
-    )
-
-    if problems:
-        print("\nThe rebuilt results are NOT the same:")
-        for problem in problems:
-            print(f"  {problem}")
-        print(f"\nOld files are kept in {backup}")
-        raise SystemExit(1)
-
-    print("\nAll tables and figures are the same after the rebuild.")
-    shutil.rmtree(backup)
-
-
-if __name__ == "__main__":
-    main()
+print("\nAll tables and figures are the same after the rebuild.")
+shutil.rmtree(backup)

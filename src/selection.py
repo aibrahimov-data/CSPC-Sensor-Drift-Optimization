@@ -1,215 +1,171 @@
-"""sensor selection strategies.
-
-every ranking uses source batches 1-5 only (training 1-3, validation 4-5),
-batches 6-10 are never used.
-
-Strategies:
-
-* all        - all 16 sensors (full-array reference, budget 16 only)
-* random     - random sensors; one subset per sampling seed
-* importance - sensors with the largest permutation importance
-* stability  - sensors with the smallest source-period shift (see drift.py)
-* hybrid     - mean of the importance rank and the stability rank (50% / 50%)
-
-for every selected sensor all eight of its features are kept.
+"""
+Lab: Sensor selection strategies
+Rank the 16 sensors (importance, stability, hybrid), build the sensor subsets and plot the ranking.
+Run: python sensors_select.py
 """
 
 from pathlib import Path
-
 import matplotlib
-
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 import yaml
 from sklearn.metrics import brier_score_loss
-
 from src.drift import stability_scores
 from src.knn import FEATURES, TARGET, make_knn, select_k
 from src.sensors import sensor_features
 from src.split import make_temporal_splits
 
-ALL_SENSORS = list(range(1, 17))
 
-CRITERIA = {
-    "all": "all 16 sensors (full array)",
-    "random": "random sensors, seed = calibration sampling seed",
-    "importance": "largest permutation importance (batches 1-3 fit, batches 4-5)",
-    "stability": "smallest source-period shift (batches 4-5 vs 1-3)",
-    "hybrid": "mean of importance rank and stability rank",
-}
+# ---------- setup ----------
+project_root = Path(__file__).resolve().parents[1]
 
-RANK_COLUMNS = {
-    "importance": "importance_rank",
-    "stability": "stability_rank",
-    "hybrid": "hybrid_rank",
-}
+config = yaml.safe_load((project_root / "config.yaml").read_text(encoding="utf-8"))
+low, high = config["dataset"]["concentration_range"]
 
+df = pd.read_csv(project_root / "data" / "processed" / "ethanol_ethylene.csv")
+parts = make_temporal_splits(df, config)
 
-def importance_scores(parts: dict, k: int, n_repeats: int = 20, seed: int = 42):
-    """Sensor-group permutation importance on the source validation batches.
+allSensors = list(range(1, 17))
 
-    KNN is fitted on batches 1-3. The eight features of one sensor are
-    shuffled together across the validation rows, and the increase of the
-    Brier score is measured. A larger increase means a more important sensor.
-    The Brier score is used because the validation accuracy is already
-    saturated, so accuracy alone cannot separate the sensors.
-    """
-    train = parts["train"]
-    validation = parts["validation"]
+criteria = {"all": "all 16 sensors (full array)",
+            "random": "random sensors, seed = calibration sampling seed",
+            "importance": "largest permutation importance (batches 1-3 fit, batches 4-5)",
+            "stability": "smallest source-period shift (batches 4-5 vs 1-3)",
+            "hybrid": "mean of importance rank and stability rank"}
 
-    model = make_knn(k)
-    model.fit(train[FEATURES], train[TARGET])
+rankColumns = {"importance": "importance_rank",
+               "stability": "stability_rank",
+               "hybrid": "hybrid_rank"}
 
-    positive = list(model.classes_).index(2)
-    y_true = validation[TARGET]
+tables_dir = project_root / "results" / "tables"
+figures_dir = project_root / "results" / "figures"
+tables_dir.mkdir(parents=True, exist_ok=True)
+figures_dir.mkdir(parents=True, exist_ok=True)
 
-    def brier(features):
-        probability = model.predict_proba(features)[:, positive]
-        return brier_score_loss(y_true, probability, pos_label=2)
-
-    baseline = brier(validation[FEATURES])
-    rng = np.random.default_rng(seed)
-
-    rows = []
-    for sensor in ALL_SENSORS:
-        columns = sensor_features([sensor])
-        increases = []
-
-        for _ in range(n_repeats):
-            shuffled = validation[FEATURES].copy()
-            order = rng.permutation(len(shuffled))
-            shuffled[columns] = shuffled[columns].to_numpy()[order]
-            increases.append(brier(shuffled) - baseline)
-
-        rows.append({
-            "sensor_id": sensor,
-            "importance_score": float(np.mean(increases)),
-            "importance_std": float(np.std(increases)),
-        })
-
-    result = pd.DataFrame(rows)
-    result["importance_rank"] = (
-        result["importance_score"].rank(ascending=False, method="first").astype(int)
-    )
-    return result.sort_values("importance_rank").reset_index(drop=True)
+# k is selected on the source validation data, as in knn.py
+_, bestK = select_k(parts, FEATURES, config["models"]["knn"]["k_values"])
 
 
-def combine_rankings(importance: pd.DataFrame, stability: pd.DataFrame):
-    """Merge both rankings and add the hybrid rank (50% / 50% rank sum)."""
-    table = importance.merge(stability, on="sensor_id")
+# ---------- 1: permutation importance ----------
+train = parts["train"]
+validation = parts["validation"]
 
-    table["hybrid_score"] = 0.5 * table["importance_rank"] + 0.5 * table["stability_rank"]
+model = make_knn(bestK)
+model.fit(train[FEATURES], train[TARGET])
 
-    # Ties go to the more important sensor, then to the smaller sensor ID.
-    order = table.sort_values(["hybrid_score", "importance_rank", "sensor_id"])
-    ranks = pd.Series(range(1, len(order) + 1), index=order.index)
-    table["hybrid_rank"] = ranks
+positive = list(model.classes_).index(2)
+y_true = validation[TARGET]
 
-    return table.sort_values("sensor_id").reset_index(drop=True)
+nRepeats = 20
+seed = 42
 
+# baseline brier score
+probability = model.predict_proba(validation[FEATURES])[:, positive]
+baseline = brier_score_loss(y_true, probability, pos_label=2)
+rng = np.random.default_rng(seed)
 
-def select_sensors(strategy: str, budget: int, rankings: pd.DataFrame, seed=None):
-    """Sorted sensor IDs chosen by one strategy for one sensor budget."""
-    if strategy == "all":
-        return list(ALL_SENSORS)
+rows = []
+for sensor in allSensors:
+    columns = sensor_features([sensor])
+    increases = []
 
-    if strategy == "random":
-        rng = np.random.default_rng(seed)
-        chosen = rng.choice(ALL_SENSORS, size=budget, replace=False)
-        return sorted(int(sensor) for sensor in chosen)
+    for _ in range(nRepeats):
+        shuffled = validation[FEATURES].copy()
+        order = rng.permutation(len(shuffled))
+        shuffled[columns] = shuffled[columns].to_numpy()[order]
 
-    best = rankings.sort_values(RANK_COLUMNS[strategy]).head(budget)
-    return sorted(int(sensor) for sensor in best["sensor_id"])
+        probability = model.predict_proba(shuffled)[:, positive]
+        increases.append(brier_score_loss(y_true, probability, pos_label=2) - baseline)
 
+    rows.append({"sensor_id": sensor,
+                 "importance_score": float(np.mean(increases)),
+                 "importance_std": float(np.std(increases))})
 
-def build_selection_table(rankings: pd.DataFrame, config: dict) -> pd.DataFrame:
-    """One row per sensor subset that the experiments will use."""
-    budgets = config["sensor_selection"]["budgets"]
-    seeds = config["recalibration"]["sampling_seeds"]
-
-    rows = []
-    for strategy in config["sensor_selection"]["strategies"]:
-        for budget in budgets:
-            # Budget 16 is the full array, so only "all" is used there.
-            if strategy == "all" and budget != 16:
-                continue
-            if strategy != "all" and budget == 16:
-                continue
-
-            seed_list = seeds if strategy == "random" else [None]
-
-            for seed in seed_list:
-                sensors = select_sensors(strategy, budget, rankings, seed)
-                rows.append({
-                    "strategy": strategy,
-                    "budget": budget,
-                    "seed": seed,
-                    "sensor_ids": ";".join(str(s) for s in sensors),
-                    "n_features": 8 * len(sensors),
-                    "features": ";".join(sensor_features(sensors)),
-                    "criterion": CRITERIA[strategy],
-                })
-
-    table = pd.DataFrame(rows)
-    table["seed"] = table["seed"].astype("Int64")
-    return table
+importance = pd.DataFrame(rows)
+importance["importance_rank"] = importance["importance_score"].rank(ascending=False, method="first").astype(int)
+importance = importance.sort_values("importance_rank").reset_index(drop=True)
 
 
-def plot_importance_vs_stability(rankings: pd.DataFrame, output_path: Path):
-    """Importance against stability for every sensor (source only)."""
-    fig, ax = plt.subplots(figsize=(6.5, 5))
+# ---------- 2: stability and hybrid ranking ----------
+stability = stability_scores(parts, (low, high))
 
-    ax.scatter(rankings["stability_score"], rankings["importance_score"], s=40)
-    for _, row in rankings.iterrows():
-        ax.annotate(
-            str(int(row["sensor_id"])),
-            (row["stability_score"], row["importance_score"]),
-            textcoords="offset points",
-            xytext=(4, 4),
-        )
+rankings = importance.merge(stability, on="sensor_id")
+rankings["hybrid_score"] = 0.5 * rankings["importance_rank"] + 0.5 * rankings["stability_rank"]
 
-    ax.set_xlabel("Stability score (lower = more stable)")
-    ax.set_ylabel("Importance (increase of Brier score when shuffled)")
-    ax.set_title("Sensor ranking, source batches only")
-    ax.grid(alpha=0.3)
-    fig.tight_layout()
-    fig.savefig(output_path, dpi=200)
-    plt.close(fig)
+# ties go to the more important sensor, then to the smaller sensor ID
+order = rankings.sort_values(["hybrid_score", "importance_rank", "sensor_id"])
+ranks = pd.Series(range(1, len(order) + 1), index=order.index)
+rankings["hybrid_rank"] = ranks
+
+rankings = rankings.sort_values("sensor_id").reset_index(drop=True)
 
 
-if __name__ == "__main__":
+# ---------- 3: selection table ----------
+budgets = config["sensor_selection"]["budgets"]
+seeds = config["recalibration"]["sampling_seeds"]
 
-    project_root = Path(__file__).resolve().parents[1]
+rows = []
+for strategy in config["sensor_selection"]["strategies"]:
+    for budget in budgets:
+        # budget 16 is the full array, so only "all" is used there
+        if strategy == "all" and budget != 16:
+            continue
+        if strategy != "all" and budget == 16:
+            continue
 
-    config = yaml.safe_load(
-        (project_root / "config.yaml").read_text(encoding="utf-8")
-    )
-    low, high = config["dataset"]["concentration_range"]
+        if strategy == "random":
+            seedList = seeds
+        else:
+            seedList = [None]
 
-    df = pd.read_csv(project_root / "data" / "processed" / "ethanol_ethylene.csv")
-    parts = make_temporal_splits(df, config)
+        for s in seedList:
+            if strategy == "all":
+                sensors = list(allSensors)
+            elif strategy == "random":
+                rng = np.random.default_rng(s)
+                chosen = rng.choice(allSensors, size=budget, replace=False)
+                sensors = sorted(int(sensor) for sensor in chosen)
+            else:
+                best = rankings.sort_values(rankColumns[strategy]).head(budget)
+                sensors = sorted(int(sensor) for sensor in best["sensor_id"])
 
-    # k is selected on the source validation data, as in knn.py.
-    _, best_k = select_k(parts, FEATURES, config["models"]["knn"]["k_values"])
+            rows.append({"strategy": strategy,
+                         "budget": budget,
+                         "seed": s,
+                         "sensor_ids": ";".join(str(x) for x in sensors),
+                         "n_features": 8 * len(sensors),
+                         "features": ";".join(sensor_features(sensors)),
+                         "criterion": criteria[strategy]})
 
-    importance = importance_scores(parts, best_k)
-    stability = stability_scores(parts, (low, high))
-    rankings = combine_rankings(importance, stability)
-    selection = build_selection_table(rankings, config)
+selection = pd.DataFrame(rows)
+selection["seed"] = selection["seed"].astype("Int64")
 
-    tables_dir = project_root / "results" / "tables"
-    figures_dir = project_root / "results" / "figures"
-    tables_dir.mkdir(parents=True, exist_ok=True)
-    figures_dir.mkdir(parents=True, exist_ok=True)
 
-    rankings.to_csv(tables_dir / "sensor_rankings.csv", index=False)
-    selection.to_csv(tables_dir / "selected_sensors.csv", index=False)
-    plot_importance_vs_stability(rankings, figures_dir / "sensor_importance_vs_stability.png")
+# ---------- 4: save and plot ----------
+rankings.to_csv(tables_dir / "sensor_rankings.csv", index=False)
+selection.to_csv(tables_dir / "selected_sensors.csv", index=False)
 
-    print(f"k used for importance: {best_k}\n")
-    print("Sensor rankings (source only):")
-    print(rankings.sort_values("hybrid_rank").to_string(index=False))
-    print("\nSelected sensor subsets:")
-    print(selection[["strategy", "budget", "seed", "sensor_ids"]].to_string(index=False))
+fig, ax = plt.subplots(figsize=(6.5, 5))
+
+ax.scatter(rankings["stability_score"], rankings["importance_score"], s=40)
+for _, row in rankings.iterrows():
+    ax.annotate(str(int(row["sensor_id"])), (row["stability_score"], row["importance_score"]),
+                textcoords="offset points", xytext=(4, 4))
+
+ax.set_xlabel("Stability score (lower = more stable)")
+ax.set_ylabel("Importance (increase of Brier score when shuffled)")
+ax.set_title("Sensor ranking, source batches only")
+ax.grid(alpha=0.3)
+fig.tight_layout()
+fig.savefig(figures_dir / "sensor_importance_vs_stability.png", dpi=200)
+plt.close(fig)
+
+
+# ---------- 5: print ----------
+print("k used for importance:", bestK, "\n")
+print("Sensor rankings (source only):")
+print(rankings.sort_values("hybrid_rank").to_string(index=False))
+print("\nSelected sensor subsets:")
+print(selection[["strategy", "budget", "seed", "sensor_ids"]].to_string(index=False))
