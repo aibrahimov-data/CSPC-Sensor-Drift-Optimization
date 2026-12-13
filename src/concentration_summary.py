@@ -1,19 +1,31 @@
-"""Lab: Concentration summary for gas and batches
-Makes one table with counts, ppmv statistics, flags and level overlap with the reference batches.
-Run: python -m src.concentration_summary
+"""Concentration summary for gas and batches
+
+Creates one table with the number of measurements, ppmv statistics, flags for
+suspicious values and the overlap of concentration levels with the reference
+batches. It is descriptive only and is not used for tuning or selection.
 """
 
 from pathlib import Path
+
 import pandas as pd
 import yaml
+
 from src.knn import TARGET
 
-GasNames = {1: "Ethanol", 2: "Ethylene"}
-statedRanges = {1: (10, 600), 2: (10, 300)}
+GAS_NAMES = {1: "Ethanol", 2: "Ethylene"}
+
+# concentration ranges (ppmv) stated in the team plan for each gas
+STATED_RANGES = {1: (10, 600), 2: (10, 300)}
 
 
-# ---------- 1: summary table (tests import this) ----------
-def concentration_summary(df, common_range, reference_batches):
+def concentration_summary(df: pd.DataFrame, common_range, reference_batches):
+    """one row per gas and batch
+
+    besides counts and ppmv statistics, the table shows how many concentration
+    levels of a batch also occur in the reference batches for the same gas.
+    This tells whether a temporal comparison at the same gas and the same
+    concentration is possible.
+    """
     low, high = common_range
 
     df = df.assign(level=df["concentration_ppmv"].round(1))
@@ -24,14 +36,13 @@ def concentration_summary(df, common_range, reference_batches):
         concentration = part["concentration_ppmv"]
         level_counts = part["level"].value_counts()
 
-        #   shared levels with the reference batches
         reference_levels = set(reference.loc[reference[TARGET] == gas, "level"])
         shared = part["level"].isin(reference_levels)
-        stated_low, stated_high = statedRanges[gas]
+        stated_low, stated_high = STATED_RANGES[gas]
 
         rows.append({
             "gas_id": gas,
-            "gas_name": GasNames[gas],
+            "gas_name": GAS_NAMES[gas],
             "batch_id": batch,
             "n_measurements": len(part),
             "ppmv_min": concentration.min(),
@@ -42,20 +53,28 @@ def concentration_summary(df, common_range, reference_batches):
             "most_common_level_share": level_counts.iloc[0] / len(part),
             "n_in_common_range": int(concentration.between(low, high).sum()),
             "n_above_common_range": int((concentration > high).sum()),
-            "n_outside_stated_gas_range": int(((concentration < stated_low) | (concentration > stated_high)).sum()),
-            "n_missing_or_nonpositive": int((concentration.isna() | (concentration <= 0)).sum()),
-            "n_shared_levels_with_reference": len(set(part["level"]) & reference_levels),
+            "n_outside_stated_gas_range": int(
+                ((concentration < stated_low) | (concentration > stated_high)).sum()
+            ),
+            "n_missing_or_nonpositive": int(
+                (concentration.isna() | (concentration <= 0)).sum()
+            ),
+            "n_shared_levels_with_reference": len(
+                set(part["level"]) & reference_levels
+            ),
             "share_obs_at_shared_levels": float(shared.mean()),
         })
 
     return pd.DataFrame(rows)
 
 
-# ---------- 2: run ----------
 if __name__ == "__main__":
+
     project_root = Path(__file__).resolve().parents[1]
 
-    config = yaml.safe_load((project_root / "config.yaml").read_text(encoding="utf-8"))
+    config = yaml.safe_load(
+        (project_root / "config.yaml").read_text(encoding="utf-8")
+    )
     common_range = tuple(config["dataset"]["concentration_range"])
     reference_batches = config["splitting"]["train_batches"]
 
