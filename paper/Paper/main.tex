@@ -1,0 +1,299 @@
+\documentclass[sigconf,nonacm]{acmart}
+% 'nonacm' removes the ACM copyright block (as in the course template).
+
+\settopmatter{printacmref=false,authorsperrow=3}
+\setcitestyle{numbers,nosort,nocompress}
+\renewcommand\footnotetextcopyrightpermission[1]{}
+\pagestyle{plain}
+
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{amsmath}
+\usepackage{xcolor}
+\graphicspath{{./}}
+
+
+
+% Intentional name-only author blocks for the course paper.
+\makeatletter
+\let\@ACM@checkaffil\relax
+\makeatother
+\begin{document}
+\title{Sensor Array Reduction and Limited Recalibration for Ethanol--Ethylene Classification under Temporal Drift}
+\author{Ali Ibrahimov}
+\affiliation{}
+\author{Ismayil Movlamov}
+\affiliation{}
+\author{Nurlan Najafov}
+\affiliation{}
+\author{Gamar Muradova}
+\affiliation{}
+\author{Aydan Movlamova}
+\affiliation{}
+\author{Karim Novruzov}
+\affiliation{}
+\begin{abstract}
+Temporal drift reduces the reliability of gas sensor classification models trained on earlier measurements. This study investigates whether reduced sensor arrays and limited labelled recalibration can preserve ethanol--ethylene classification performance. Using 5,491 observations from the UCI Gas Sensor Array Drift at Different Concentrations dataset, we compare K-nearest neighbours and Decision Tree classifiers across chronological batches, sensor budgets of 4, 8 and 16, and recalibration budgets of up to 40 labelled measurements. The selected eight-sensor KNN configuration achieves balanced accuracy of approximately 99.5\% in batches 6 and 7, but decreases to 58.3\% in batch 8, compared with 98.3\% for the full array. In batch 10, recalibration improves full-array KNN balanced accuracy from 83.6\% to 88.2\%. These findings highlight configuration-dependent trade-offs between sensor count, calibration effort and predictive performance. Sensor reduction is therefore conditionally feasible, but consistent robustness across future conditions is not guaranteed.
+\end{abstract}
+
+\keywords{sensor drift, gas sensor arrays, calibration, balanced accuracy, reproducibility}
+\maketitle
+\pagestyle{plain}
+\thispagestyle{plain}
+
+\section{Introduction}
+Metal oxide semiconductor (MOS) gas sensors are cheap and sensitive, but each sensor responds to more than one gas. Arrays get around this by combining sensors with partly overlapping selectivity so that different gases produce distinguishable response patterns \cite{mosReview,shankar2015,figaroCatalog}. Over time, though, ageing, surface poisoning and environmental changes can shift those patterns and models trained on earlier measurements degrade \cite{romain2010,vergara2012}. Recalibrating with labelled measurements can compensate for the drift but every label costs an experiment. Using fewer sensors might also reduce hardware and calibration demands \cite{rodriguez2014,fonollosa2013,wijaya2021}.
+
+We ask whether a 16-sensor array can be cut to four or eight sensors and with a small number of labels from the target batch, still separate ethanol from ethylene under temporal drift. Ethanol is a polar alcohol with a hydroxyl group, whereas ethylene is a nonpolar alkene with a carbon--carbon double bond \cite{nistEthanol,nistEthylene,openstaxPolarity}. This chemical contrast makes a binary task a natural choice but it does not tell us which sensors stay useful over time. We therefore compare classifiers, source-based sensor rankings and calibration budgets in a single chronological evaluation and look at how sensor count, label count and predictive performance trade off against each other.
+
+\section{Related Work}
+Vergara et al. developed a multi-batch benchmark and demonstrated that ensembles trained on data from different batches can help reduce performance degradation over time \cite{vergara2012,fonollosa2015}. Other studies have explored the use of response-curve information to compensate for changes in sensor behaviour \cite{sun2023}.
+
+Research on calibration has also shown that selecting new measurements carefully can help restore model accuracy \cite{rodriguez2014}. In addition, studies of sensor failure and reconfigurable arrays have investigated whether redundant sensors can be removed or replaced without significantly affecting system performance \cite{fonollosa2013,martinelli2014,magna2018}. Feature selection has also been used as a way to reduce the number of sensor inputs \cite{wijaya2021}.
+
+These studies provide a basis for examining sensor reduction and recalibration together. In this study sensor selection is performed before the test period to evaluate how well reduced sensor configurations perform under changing conditions.
+
+\section{Data}
+The UCI \textit{Gas Sensor Array Drift at Different Concentrations} dataset (ID 270, \url{https://archive.ics.uci.edu/dataset/270}) contains 13,910 observations of six gases collected across ten sequential batches with 16 sensors \cite{uciGasDrift}. Each sensor supplies eight steady-state and transient features. We retain ethanol (2,565 rows) and ethylene (2,926 rows), yielding 5,491 observations, 128 sensor features and four metadata fields: sample, batch, gas and concentration (ppmv). Parsing found no missing or non-finite sensor readings. No rows were removed or rescaled during parsing; model scaling is fitted only on training data.
+
+Concentration varies across batches (Table~\ref{tab:batches}). Batches 8 and 9 contain only 10~ppmv measurements. Validation batch 5 has no shared concentration level between gases, while batch 7 has particularly diverse levels. Sixty observations lie outside 10--300~ppmv; they are retained for the main experiment but excluded in the restricted-range diagnostic and drift calculations. Class proportions vary by batch, motivating balanced accuracy.
+\begin{table}[t]
+  \centering
+  \caption{Two-gas observations, concentration levels (ethanol/ethylene), and range (ppmv) by batch. Levels rounded to 0.1~ppmv.}
+  \label{tab:batches}
+  \small
+  \begin{tabular}{@{}lcccc@{}}
+    \toprule
+    Batch & Ethanol & Ethylene & Levels (E/Ey) & Range \\
+    \midrule
+    1  &  90 &  98 & 14 / 14 & 10--275 \\
+    2  & 164 & 334 & 16 / 15 & 10--600 \\
+    3  & 365 & 490 & 11 / 10 & 10--250 \\
+    4  &  64 &  43 & 5 / 1   & 50--250 \\
+    5  &  28 &  40 & 2 / 2   & 50--250 \\
+    6  & 514 & 574 & 10 / 10 & 10--250 \\
+    7  & 649 & 662 & 28 / 33 & 2.5--300 \\
+    8  &  30 &  30 & 1 / 1   & 10 \\
+    9  &  61 &  55 & 1 / 1   & 10 \\
+    10 & 600 & 600 & 7 / 6   & 2.5--250 \\
+    \midrule
+    Total & 2{,}565 & 2{,}926 & & \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\section{Methods}
+\subsection{Chronological protocol and classifiers}
+Settings are stored in \texttt{config.yaml}. Batches 1--3 (1,541 rows) are used for training, batches 4--5 (175) for model selection and sensor ranking, and batches 1--5 (1,716) for final source fitting. Batches 6--10 (3,775) form the future period. For batches 7 and 10, a stratified 30\% split (seed 2026) locks 394 and 360 test rows, respectively; the remaining rows form the calibration pool. Batches 6, 8 and 9 are evaluated in full. Concentration is excluded from the main model inputs.
+
+We compare a most-frequent-class \texttt{DummyClassifier}, a standardized \texttt{KNeighborsClassifier} (KNN), and an unscaled entropy-based \texttt{DecisionTreeClassifier}. Validation balanced accuracy selects $k$ from $\{1,3,5,7,9,11,15,21,31,41\}$ and tree depth from $\{2,3,5,8,\mathrm{None}\}$. The chosen values are $k=21$ and depth 2; ties favour simpler settings. Final models and the KNN scaler are refitted on source data only.
+
+\subsection{Sensor selection}
+We compare 4, 8 and 16 sensors (32, 64 and 128 features). Importance, stability and hybrid rankings are computed on source data, with five random subsets per reduced budget (seeds 11, 22, 33, 44, 55) as a reference.
+
+\textbf{Importance.} Fit KNN on batches 1--3; on batches 4--5, jointly shuffle each sensor's eight features 20 times and measure the increase in ethylene-probability Brier score. Brier score distinguishes sensors even when validation balanced accuracy is saturated.
+
+\textbf{Stability.} The standardized mean shift for gas $g$, batch $b$ and feature $j$ is
+\begin{equation}
+D_{g,b,j}=\frac{\mu_{g,b,j}-\mu_{g,\mathrm{ref},j}}{s_{g,\mathrm{ref},j}},
+\end{equation}
+where the reference mean and sample standard deviation are calculated on batches 1--3. For each sensor, mean absolute shifts across eight features and both gases compare pooled validation batches 4--5 with the reference. The score uses 10--300~ppmv observations; lower is better. The hybrid ranking averages importance and stability ranks, breaking ties by importance and sensor number.
+
+\subsection{Recalibration and concentration control}
+For each of batches 7 and 10, sample 0, 5, 10 or 20 observations per gas without replacement from the calibration pool (five seeds), append them to the source data, refit the model and scaler, and score the locked test set. This gives total label budgets of 0, 10, 20 and 40. The sensor--calibration frontier compares sensor count, label budget and mean balanced accuracy  within each target batch and classifier. A configuration is non-dominated if no other configuration uses equal or fewer sensors and labels while achieving equal or higher mean balanced accuracy, with at least one strict improvement.
+
+A separate entropy tree (depth 3) tests concentration as the sole predictor. Full-array KNN is also evaluated on whole batches under three conditions: all observations; fitting and testing restricted to 10--300~ppmv; and restricted fitting with test rows matched by gas counts in four concentration bins (10--50, 50--100, 100--200 and 200--300~ppmv; seed 42). These checks do not tune the main models.
+
+\subsection{Evaluation metrics}
+Balanced accuracy (BA) is the mean of the two class recalls:
+\begin{equation}
+\mathrm{BA}=\tfrac12(\mathrm{TPR}_{\mathrm{ethanol}}+\mathrm{TPR}_{\mathrm{ethylene}}).
+\end{equation}
+A constant-class predictor scores 0.500. Macro F1 and per-class recall complement BA. Random-subset and recalibration variation is reported as mean $\pm$ standard deviation over five seeds, not as a confidence interval. No significance tests are claimed.
+
+\section{Results}
+\subsection{Validation and temporal generalization}
+Validation BA is 1.000 for KNN, 0.973 for the tree and 0.500 for the dummy (macro F1: 1.000, 0.971 and 0.322). These scores are optimistic because the same small validation set selects the models. Table~\ref{tab:future} reports later-batch performance. On batch 10, the lower ethylene recall (0.778 versus 0.894 for ethanol) explains the KNN performance loss. The tree is competitive on batches 6 and 7 but nearly collapses to one class on batches 8 and 9, with ethylene recalls of 0.03 and 0.02.
+\begin{table}[t]
+  \centering
+  \caption{Balanced accuracy on future batches, full 16-sensor array, no
+  recalibration. Batches 7 and 10: locked test sets.}
+  \label{tab:future}
+  \small
+  \begin{tabular}{@{}lccccc@{}}
+    \toprule
+    Batch & 6 & 7 & 8 & 9 & 10 \\
+    $n$ & 1088 & 394 & 60 & 116 & 360 \\
+    \midrule
+    KNN   & 0.961 & 0.944 & 0.983 & 1.000 & 0.836 \\
+    Tree  & 0.914 & 0.899 & 0.517 & 0.509 & 0.744 \\
+    Dummy & 0.500 & 0.500 & 0.500 & 0.500 & 0.500 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+\subsection{Sensor reduction}
+Figure~\ref{fig:sel} contrasts importance and stability. Sensors 1, 2, 9 and 10 show positive importance (Brier increases of 0.019, 0.014, 0.038 and 0.014); sensors 6, 5, 4, 10 and 9 drift least. All three rankings select the same eight sensors (1--6, 9, 10), but their four-sensor subsets differ.
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\linewidth]{sensor_importance_vs_stability.png}
+  \caption{Source-based sensor importance (Brier-score increase) and stability (mean absolute standardized shift). High importance and low drift are preferred.}
+  \Description{Scatter plot showing sensor importance and stability rankings.}
+  \label{fig:sel}
+\end{figure}
+
+Table~\ref{tab:subsets} shows the inconsistent benefit of sensor reduction: the eight-sensor subset recognizes only five of 30 ethanol rows on batch 8, despite its strong earlier performance. Random-subset variability is substantial, and selected subsets do not consistently outperform this reference. All reduced decision trees reach 0.500 on batches 8 and 9.
+\begin{table*}[t]
+  \centering
+  \caption{KNN balanced accuracy for sensor subsets (4 and 8 of 16 sensors).
+  Random rows: mean $\pm$ standard deviation over five random subsets. Bold:
+  collapse to one class or a large drop.}
+  \label{tab:subsets}
+  \small
+  \begin{tabular}{@{}lccccc@{}}
+    \toprule
+    Subset & Batch 6 & Batch 7 & Batch 8 & Batch 9 & Batch 10 \\
+    \midrule
+    All 16 sensors & 0.961 & 0.944 & 0.983 & 1.000 & 0.836 \\
+    8 sensors, hybrid = importance = stability (1--6, 9, 10)
+      & 0.995 & 0.995 & \textbf{0.583} & 1.000 & 0.842 \\
+    8 sensors, random
+      & $0.904\pm0.129$ & $0.957\pm0.008$ & $0.763\pm0.187$
+      & $0.993\pm0.015$ & $0.833\pm0.009$ \\
+    4 sensors, hybrid (5, 6, 9, 10)
+      & 0.918 & 0.921 & \textbf{0.500} & \textbf{0.500} & 0.822 \\
+    4 sensors, importance (1, 2, 9, 10)
+      & 0.907 & 0.891 & \textbf{0.500} & \textbf{0.500} & 0.750 \\
+    4 sensors, stability (4, 5, 6, 10)
+      & 0.950 & 0.913 & 0.800 & \textbf{0.516} & 0.856 \\
+    4 sensors, random
+      & $0.910\pm0.092$ & $0.926\pm0.038$ & $0.730\pm0.217$
+      & $0.926\pm0.051$ & $0.836\pm0.018$ \\
+    \bottomrule
+  \end{tabular}
+\end{table*}
+
+\subsection{Limited recalibration and the frontier}
+Table~\ref{tab:recal} and Fig.~\ref{fig:frontier} show the largest full-array KNN improvement on batch 10; other KNN gains are modest. The full-array tree on batch 10 improves from 0.744 to 0.762, while the eight-sensor tree on batch 7 increases from 0.863 to 0.924 with 40 labels; the four-sensor stability tree shows the same improvement.
+\begin{table}[t]
+  \centering
+  \caption{KNN balanced accuracy versus new labelled measurements (0, 10, 20,
+  40 = 0, 5, 10, 20 per gas; mean $\pm$ sd over five sampling seeds; locked
+  test sets).}
+  \label{tab:recal}
+  \small
+  \resizebox{\columnwidth}{!}{%
+  \begin{tabular}{@{}llcccc@{}}
+    \toprule
+    Config & Batch & 0 & 10 & 20 & 40 \\
+    \midrule
+    16 sensors & 7  & 0.944 & $0.948\pm0.006$ & $0.952\pm0.004$
+                       & $0.952\pm0.004$ \\
+    16 sensors & 10 & 0.836 & $0.839\pm0.005$ & $0.845\pm0.011$
+                       & $0.882\pm0.010$ \\
+    8 sensors (hybrid) & 7  & 0.995 & 1.000 & 1.000 & 1.000 \\
+    8 sensors (hybrid) & 10 & 0.842 & 0.842 & 0.842 & $0.845\pm0.002$ \\
+    \bottomrule
+  \end{tabular}%
+  }
+\end{table}
+\begin{figure*}[t]
+  \centering
+  \includegraphics[width=0.88\textwidth]{frontier_performance.png}
+  \caption{Mean balanced accuracy versus the total number of new labelled samples
+  for batches 7 and 10, by number of sensors and classifier. Shaded
+  bands show the variation over the five sampling seeds.}
+  \Description{Balanced accuracy curves by label budget, batch, classifier and sensor count.}
+  \label{fig:frontier}
+\end{figure*}
+
+Across the three classifiers, including the Dummy baseline, 23 configurations are non-dominated in batch 7 and 15 in batch 10. Among KNN and Decision Tree configurations, the corresponding counts are 15 and 7. These model-specific frontiers represent relative resource-performance trade-offs rather than evidence of deployment suitability. 
+
+\subsection{Concentration diagnostic}
+The concentration-only tree obtains BA of 0.500--0.507 (macro F1 0.32--0.45). Table~\ref{tab:conc} shows that restricting or matching concentrations does not reduce full-array KNN scores. The range restriction changes both training and testing data, so the gains cannot be attributed to matching alone. The diagnostic uses entire batches, unlike the locked evaluation in Table~\ref{tab:future}.
+\begin{table}[t]
+  \centering
+  \caption{KNN (16 sensors) balanced accuracy under concentration control,
+  whole batches.}
+  \label{tab:conc}
+  \small
+  \begin{tabular}{@{}lccc@{}}
+    \toprule
+    Batch & All data & 10--300 ppmv & Matched \\
+    \midrule
+    6  & 0.961 & 0.963 & 0.963 \\
+    7  & 0.937 & 0.945 & 0.954 \\
+    8  & 0.983 & 0.983 & 0.983 \\
+    9  & 1.000 & 1.000 & 1.000 \\
+    10 & 0.857 & 0.926 & 0.928 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\section{Discussion}
+The considerable drop in performance at 10~ppmv suggests that removing redundant measurements can sometimes lead to the loss of useful information for distinguishing between samples after sensor drift. One possible explanation is that source-based selection favours sensors that perform well at the limited concentrations used during validation. In contrast, the full sensor array may retain additional information that becomes useful under different conditions. However, these explanations are possible interpretations of the results rather than experimentally confirmed causes.
+
+The additional 40 labelled measurements account for approximately 2.3\% of the source dataset. This relatively small amount of additional data may partly explain why recalibration produced only limited improvements. However, its individual contribution can't be determined from current results. The improvements also depend on the selected model and configuration which is consistent with previous research on targeted calibration \cite{rodriguez2014} and sensor redundancy \cite{fonollosa2013,magna2018}. Therefore results from individual batches shouldn't be treated as evidence that one sensor configuration will remain reliable across all future conditions.
+
+\textbf{Limitations.} Several limitations should be considered when interpreting these results. Batches 8 and 9 contain only 60 and 116 observations respectively, collected at single concentration. As a result, even one classification error can noticeably affect balanced accuracy (BA). The study also relies on a single dataset and one chronological split, so the possibility of validation concentration confounding can't be ruled out. Neither the concentration-only decision tree nor the coarse concentration-matching procedure can determine whether the observed improvements are independent of concentration.
+
+Another limitation is related to how sensor reduction was tested. A smaller sensor array was simulated by removing recorded features rather than using an actual device with fewer sensors. Calibration was also evaluated only on batches 7 and 10. Moreover the number of labelled measurements does not fully reflect the financial cost of carrying out calibration. Finally the fixed-test-set results provide limited information about uncertainty beyond the selected subsets and variations caused by different random seeds.
+
+Future studies should test physically reduced sensor arrays at different concentrations and use additional chronological data splits. The results also suggest that sensor importance depends on the model being used. However the physicochemical causes of temporal changes have not yet been independently confirmed. In addition the study doesn't establish a specific performance threshold for reliable classification in practical applications.
+
+\section{Conclusion}
+Smaller sensor arrays can preserve or improve ethanol--ethylene classification under certain temporal conditions, but the selected subsets do not consistently generalize across future batches. Limited recalibration provides configuration-dependent improvements, with the clearest full-array KNN gain observed in batch 10. The sensor--calibration frontier identifies resource-performance trade-offs rather than a universally reliable configuration. Physical validation and application-specific reliability requirements remain necessary before deployment.
+
+\section{Reproducibility}
+\textbf{Repository:} \url{https://github.com/aibrahimov-data/CSPC-Sensor-Drift-Optimization}.
+
+The repository contains raw UCI data, source code, pytest tests and a README. Raw files are in \path{data/raw/uci270/}. The pinned environment file and \texttt{config.yaml} specify dependencies and settings. Snakemake rebuilds 22 tables and nine figures. A clean-clone rebuild reproduced the recalibration, frontier and Pareto tables, and all 124 tests passed. To reproduce:
+\begin{verbatim}
+conda env create -f environment.yml
+conda activate cspc-sensor-drift
+snakemake --cores 1
+python -m pytest -q
+\end{verbatim}
+The original run took about two minutes on one core; tests took about 26 seconds. The environment was not independently tested on another machine.
+
+% Proposed roles for the three newly listed authors: each must confirm actual contributions before submission. Existing technical responsibilities retained.
+\begin{table}[!ht]
+\centering
+\caption{Author contributions.}
+\label{tab:contrib}
+\small
+\begin{tabular}{@{}p{0.28\columnwidth}p{0.66\columnwidth}@{}}
+\toprule
+Author & Contribution \\
+\midrule
+
+Ali Ibrahimov & Technical leadership, temporal splitting, Dummy baseline, recalibration, pipeline integration and reproducibility. \\
+
+Ismayil Movlamov & Data parsing and auditing, Decision Tree implementation, model evaluation, performance metrics and automated testing. \\
+
+Nurlan Najafov & KNN, PCA, sensor drift and stability analysis, sensor selection, concentration sensitivity and Pareto optimization. \\
+
+Gamar Muradova & Manuscript coordination, Data and Methods writing, LaTeX integration, bibliography management and editorial review. \\
+
+Aydan Movlamova & Literature review, chemical and sensor research, Introduction, Related Work and Discussion, scientific interpretation and limitations. \\
+
+Karim Novruzov & Results, Abstract and Conclusion writing, figure and table presentation, numerical verification and quality control. \\
+
+\bottomrule
+\end{tabular}
+\end{table}
+
+\noindent\textbf{Shared contributions.}
+The team collaborated on methodological discussions, 
+exchange of computational results, scientific interpretation, 
+and manuscript preparation and review.
+
+
+\section{AI Usage Disclosure}
+\par\textbf{OpenAI ChatGPT (GPT-6.2)} supported project planning, organization of the research questions and paper structure, scientific literature understanding, chemical background research, initial drafting and revision of the Introduction, Related Work and Discussion, scientific interpretation of results and limitations, manuscript condensation and LaTeX editing.
+\par\textbf{Claude Sonnet 5.5} assisted with debugging and code review, as well as editing manuscript drafts for clarity, structure and consistency.
+\par\textbf{DeepSeek (Flash)} assisted with debugging and troubleshooting code and execution issues. % Exact DeepSeek model/version to be confirmed by the team.
+\par Additional reported assistance includes resolving a Conda channel error, drafting tests, code cleanup, repository checks and assembling the LaTeX project. Numerical results and figures originate from the computational pipeline rather than AI-generated figures. The authors are responsible for checking all AI-assisted changes, ensuring that the scientific interpretations and implementation are their own, and verifying the reported values against the repository outputs.
+
+\bibliographystyle{ACM-Reference-Format}
+\bibliography{references}
+\end{document}
